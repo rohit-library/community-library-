@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BMU Community Library — Attendance System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .print-area { box-shadow: none !important; border: none !important; }
+    }
+    button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+      filter: grayscale(60%);
+    }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen text-slate-800 font-sans pb-10">
+
+  <!-- Header -->
+  <header class="bg-indigo-800 text-white shadow-md no-print sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-lg sm:text-xl font-bold tracking-tight">BMU Community Library</h1>
+        <p class="text-[11px] text-indigo-200">Attendance Management System</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="text-right hidden md:block mr-2">
+          <div id="liveDate" class="text-[11px] text-indigo-200"></div>
+          <div id="liveClock" class="text-sm font-mono font-bold"></div>
+        </div>
+        <button onclick="switchView('kiosk')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-white text-indigo-800 shadow">
+          Student Entry
+        </button>
+        <button onclick="openAdminLogin()" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 border border-indigo-400">
+          Admin Panel
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+
+    <!-- LIVE MALE / FEMALE VISITOR COUNTER BAR -->
+    <section class="grid grid-cols-3 gap-2 sm:gap-3 no-print">
+      <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
+        <div class="text-[11px] sm:text-xs text-slate-500 font-semibold">Total Present</div>
+        <div id="kioskTotalVisits" class="text-xl sm:text-2xl font-bold text-indigo-700 mt-0.5">0</div>
+      </div>
+      <div class="bg-blue-50 rounded-xl p-3 border border-blue-200 shadow-sm text-center">
+        <div class="text-[11px] sm:text-xs text-blue-700 font-semibold">Male</div>
+        <div id="kioskMaleVisits" class="text-xl sm:text-2xl font-bold text-blue-800 mt-0.5">0</div>
+      </div>
+      <div class="bg-pink-50 rounded-xl p-3 border border-pink-200 shadow-sm text-center">
+        <div class="text-[11px] sm:text-xs text-pink-700 font-semibold">Female</div>
+        <div id="kioskFemaleVisits" class="text-xl sm:text-2xl font-bold text-pink-800 mt-0.5">0</div>
+      </div>
+    </section>
+
+    <!-- ==================== KIOSK VIEW ==================== -->
+    <section id="kioskView" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+
+      <!-- Left: Roll No Lookup -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold">1</span>
+            Student Identification
+          </h2>
+          <button onclick="syncStudentsFromSheet(true)" class="text-xs bg-emerald-100 text-emerald-800 hover:bg-emerald-200 px-2.5 py-1 rounded-lg font-semibold">
+            Sync Sheet
+          </button>
+        </div>
+
+        <div id="noStudentsAlert" class="hidden p-3 bg-amber-50 border border-amber-300 text-amber-800 text-xs rounded-lg">
+          <strong>Setup Required:</strong> No students loaded. Go to <strong>Admin Panel &gt; Settings / Sheet</strong> to connect your Google Sheet URL.
+        </div>
+
+        <div>
+          <label class="block text-xs sm:text-sm font-semibold text-slate-700 mb-1">Roll Number</label>
+          <div class="flex gap-2">
+            <input id="rollInput" type="text" placeholder="e.g. BMU/CL/26/01"
+              onkeydown="if(event.key==='Enter') lookupStudent()"
+              class="flex-1 px-3 py-3 border-2 border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600 text-base font-medium" />
+            <button onclick="lookupStudent()" class="px-5 py-3 bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold rounded-xl shadow">
+              Find
+            </button>
+          </div>
+        </div>
+
+        <!-- Selected Student Card -->
+        <div id="studentCard" class="hidden bg-indigo-50 border-2 border-indigo-200 rounded-xl p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span id="stuRoll" class="text-xs font-bold bg-indigo-700 text-white px-2.5 py-0.5 rounded"></span>
+              <h3 id="stuName" class="text-xl sm:text-2xl font-bold text-slate-900 mt-1.5"></h3>
+              <p id="stuBatch" class="text-xs sm:text-sm text-slate-600"></p>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-500">Status</div>
+              <div id="stuLastStatus" class="text-xs sm:text-sm font-bold mt-0.5 px-2 py-0.5 rounded bg-white border"></div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-indigo-200 flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700">Gender</span>
+            <select id="stuGenderSelect" class="px-3 py-1 bg-white border border-indigo-300 rounded-lg text-sm font-semibold text-slate-800">
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div id="nextActionHint" class="text-xs font-semibold text-center py-1.5 rounded-lg"></div>
+        </div>
+        <p id="lookupError" class="hidden text-xs sm:text-sm text-red-600 font-medium"></p>
+
+        <!-- Location Status Box -->
+        <div class="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+          <span class="text-slate-600 truncate">Location: <strong id="locStatusText" class="text-slate-800">Locating...</strong></span>
+          <button onclick="fetchLocation()" class="text-indigo-600 font-semibold hover:underline shrink-0">Refresh</button>
+        </div>
+      </div>
+
+      <!-- Right: Camera & Submit -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
+        <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold">2</span>
+          Photo Verification
+        </h2>
+
+        <div class="bg-slate-900 rounded-xl overflow-hidden aspect-video flex items-center justify-center relative">
+          <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+          <img id="photoPreview" alt="Captured photo" class="w-full h-full object-cover hidden" />
+          <div id="cameraPlaceholder" class="text-center text-slate-400 p-4">
+            <p class="text-sm font-medium">Camera Ready</p>
+            <p class="text-xs mt-1">Enter Roll Number to start</p>
+          </div>
+        </div>
+        <canvas id="photoCanvas" class="hidden"></canvas>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="startCamera()" class="px-2 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg">
+            Restart Camera
+          </button>
+          <label class="px-2 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg text-center cursor-pointer flex items-center justify-center">
+            Upload Photo
+            <input type="file" accept="image/*" capture="user" class="hidden" onchange="handleFilePhoto(event)" />
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <button id="btnMarkIn" onclick="submitAttendance('IN')" disabled
+            class="py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md text-base transition">
+            Mark IN
+          </button>
+          <button id="btnMarkOut" onclick="submitAttendance('OUT')" disabled
+            class="py-3.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md text-base transition">
+            Mark OUT
+          </button>
+        </div>
+
+        <div id="kioskMsg" class="hidden p-3 rounded-lg text-xs sm:text-sm font-semibold text-center"></div>
+      </div>
+    </section>
+
+    <!-- ==================== ADMIN VIEW ==================== -->
+    <section id="adminView" class="hidden space-y-5">
+
+      <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+        <div class="flex flex-wrap gap-1.5 sm:gap-2">
+          <button onclick="switchAdminTab('dashboard')" id="tabDashboard" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 text-white">Dashboard & Logs</button>
+          <button onclick="switchAdminTab('students')" id="tabStudents" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white border border-slate-300">Students</button>
+          <button onclick="switchAdminTab('deskqr')" id="tabDeskqr" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white border border-slate-300">Desk QR</button>
+          <button onclick="switchAdminTab('sheets')" id="tabSheets" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white border border-slate-300">Settings / Sheet</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportCSV()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold rounded-lg">Export Excel</button>
+          <button onclick="window.print()" class="px-3 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs sm:text-sm font-semibold rounded-lg">Print</button>
+          <button onclick="clearAllHistory()" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold rounded-lg">Clear History</button>
+          <button onclick="switchView('kiosk')" class="px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold rounded-lg">Exit</button>
+        </div>
+      </div>
+
+      <!-- Dashboard Tab -->
+      <div id="adminDashboard" class="space-y-4 print-area">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
+          <div class="bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500 font-semibold">Total Students</div>
+            <div id="statTotal" class="text-2xl font-bold text-slate-800 mt-1">0</div>
+          </div>
+          <div class="bg-white p-3 sm:p-4 rounded-xl border border-emerald-200 shadow-sm">
+            <div class="text-xs text-emerald-600 font-semibold">Present Today</div>
+            <div id="statPresent" class="text-2xl font-bold text-emerald-700 mt-1">0</div>
+          </div>
+          <div class="bg-blue-50 p-3 sm:p-4 rounded-xl border border-blue-200 shadow-sm">
+            <div class="text-xs text-blue-700 font-semibold">Male Visits</div>
+            <div id="statMale" class="text-2xl font-bold text-blue-800 mt-1">0</div>
+          </div>
+          <div class="bg-pink-50 p-3 sm:p-4 rounded-xl border border-pink-200 shadow-sm">
+            <div class="text-xs text-pink-700 font-semibold">Female Visits</div>
+            <div id="statFemale" class="text-2xl font-bold text-pink-800 mt-1">0</div>
+          </div>
+          <div class="bg-white p-3 sm:p-4 rounded-xl border border-indigo-200 shadow-sm col-span-2 sm:col-span-1">
+            <div class="text-xs text-indigo-600 font-semibold">Currently IN</div>
+            <div id="statIn" class="text-2xl font-bold text-indigo-700 mt-1">0</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-3 sm:p-4 border-b border-slate-200 flex flex-wrap gap-2 items-center justify-between no-print">
+            <h3 class="font-bold text-slate-800">Attendance Logs</h3>
+            <div class="flex flex-wrap gap-2">
+              <input id="logSearch" type="text" placeholder="Search name/roll..." oninput="renderLogs()"
+                class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs sm:text-sm" />
+              <input id="logDate" type="date" onchange="renderLogs()"
+                class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs sm:text-sm" />
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm text-left">
+              <thead class="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                <tr>
+                  <th class="px-3 py-2.5">Photo</th>
+                  <th class="px-3 py-2.5">Date & Time</th>
+                  <th class="px-3 py-2.5">Roll No</th>
+                  <th class="px-3 py-2.5">Name</th>
+                  <th class="px-3 py-2.5">Gender</th>
+                  <th class="px-3 py-2.5">Location</th>
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 no-print">Action</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Students List Tab -->
+      <div id="adminStudents" class="hidden space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-3 no-print">
+          <div>
+            <h3 class="font-bold text-slate-800">Students Directory</h3>
+            <p class="text-xs text-slate-500">Synced directly from the "Students" tab in Google Sheets.</p>
+          </div>
+          <button onclick="syncStudentsFromSheet(true)" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold rounded-lg">
+            Sync Students Now
+          </button>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-3">Roll No</th>
+                <th class="px-4 py-3">Name</th>
+                <th class="px-4 py-3">Session</th>
+                <th class="px-4 py-3">Gender</th>
+              </tr>
+            </thead>
+            <tbody id="studentsTableBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Circulation Desk QR Poster Tab -->
+      <div id="adminDeskqr" class="hidden">
+        <div class="bg-white p-5 rounded-2xl border-2 border-indigo-200 shadow-sm max-w-md mx-auto text-center space-y-4">
+          <div class="no-print space-y-2 text-left bg-slate-50 p-3 rounded-lg border">
+            <label class="text-xs font-bold text-slate-700">Live Website URL:</label>
+            <div class="flex gap-2">
+              <input id="deskUrlInput" type="url" placeholder="https://your-site.netlify.app" class="flex-1 px-2.5 py-1.5 border rounded text-xs" />
+              <button onclick="generateDeskQR()" class="px-3 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded">Generate</button>
+            </div>
+          </div>
+
+          <div class="border-4 border-indigo-800 rounded-2xl p-6 space-y-3 bg-white">
+            <h2 class="text-xl font-extrabold text-indigo-900">BMU COMMUNITY LIBRARY</h2>
+            <p class="text-sm font-semibold text-slate-600">Scan to Mark Attendance</p>
+            <div id="deskQrBox" class="flex justify-center py-3"></div>
+            <p class="text-xs text-slate-500">IN / OUT Verification Portal</p>
+          </div>
+
+          <button onclick="window.print()" class="no-print w-full py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl text-sm">
+            Print QR Poster
+          </button>
+        </div>
+      </div>
+
+      <!-- Google Sheets Sync & Security Tab -->
+      <div id="adminSheets" class="hidden space-y-4 no-print">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h3 class="font-bold text-slate-800 text-lg">Google Sheets Sync</h3>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">Google Apps Script Web App URL</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="sheetUrlInput" type="url" placeholder="https://script.google.com/macros/s/....../exec"
+                class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              <button onclick="saveSheetUrl()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-sm">Save URL</button>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">Status: <span id="sheetStatusText" class="font-semibold">Not connected</span></p>
+          </div>
+          <div class="pt-3 border-t border-slate-200">
+            <button onclick="syncStudentsFromSheet(true)" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm">
+              Load Students List
+            </button>
+            <p id="syncStuStatus" class="text-xs text-slate-600 mt-2"></p>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <h4 class="font-bold text-slate-800">Change Local Admin PIN</h4>
+          <div class="flex gap-2 max-w-sm">
+            <input id="newPinInput" type="password" placeholder="New PIN (min 4 digits)" class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            <button onclick="saveAdminPin()" class="px-4 py-2 bg-slate-800 text-white font-semibold rounded-lg text-sm">Update</button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Photo Zoom Modal -->
+  <div id="photoModal" onclick="this.classList.add('hidden')" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <img id="modalImg" class="max-w-full max-h-[85vh] rounded-xl shadow-2xl border-4 border-white" />
+  </div>
+
+  <!-- Admin PIN Modal -->
+  <div id="pinModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-6 max-w-xs w-full shadow-xl space-y-4">
+      <h3 class="text-lg font-bold text-slate-800">Admin Login</h3>
+      <input id="pinInput" type="password" placeholder="Enter Admin PIN"
+        onkeydown="if(event.key==='Enter') verifyAdminPin()"
+        class="w-full px-3 py-2 border border-slate-300 rounded-lg text-center tracking-widest text-lg" />
+      <p id="pinError" class="hidden text-xs text-red-600 text-center font-semibold">Invalid PIN.</p>
+      <div class="flex gap-2">
+        <button onclick="document.getElementById('pinModal').classList.add('hidden')" class="flex-1 py-2 bg-slate-200 rounded-lg text-sm font-semibold">Cancel</button>
+        <button id="pinLoginBtn" onclick="verifyAdminPin()" class="flex-1 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold">Login</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let students = JSON.parse(localStorage.getItem('bmu_students') || '[]');
+    let logs = JSON.parse(localStorage.getItem('bmu_logs') || '[]');
+    let sheetUrl = localStorage.getItem('bmu_sheet_url') || '';
+
+    const DEFAULT_PIN_HASH = '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4'; // default: 1234
+    let localPinHash = localStorage.getItem('bmu_pin_hash') || DEFAULT_PIN_HASH;
+
+    let selectedStudent = null;
+    let capturedPhotoData = null;
+    let mediaStream = null;
+    let currentLocation = 'Location unavailable';
+
+    async function sha256(str) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function saveData() {
+      localStorage.setItem('bmu_students', JSON.stringify(students));
+      localStorage.setItem('bmu_logs', JSON.stringify(logs));
+    }
+
+    function stopCamera() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      document.getElementById('cameraVideo').classList.add('hidden');
+    }
+
+    function updateCounters() {
+      const todayIso = new Date().toISOString().split('T')[0];
+      const todayInLogs = logs.filter(l => l.isoDate === todayIso && l.status === 'IN');
+      const maleCount = todayInLogs.filter(l => (l.gender || '').toLowerCase() === 'male').length;
+      const femaleCount = todayInLogs.filter(l => (l.gender || '').toLowerCase() === 'female').length;
+
+      document.getElementById('kioskTotalVisits').textContent = todayInLogs.length;
+      document.getElementById('kioskMaleVisits').textContent = maleCount;
+      document.getElementById('kioskFemaleVisits').textContent = femaleCount;
+      document.getElementById('noStudentsAlert').classList.toggle('hidden', students.length > 0);
+    }
+
+    // Reverse Geocoding: Converts GPS coordinates into readable address
+    function fetchLocation() {
+      const statusEl = document.getElementById('locStatusText');
+      if (!navigator.geolocation) {
+        currentLocation = 'GPS not supported';
+        statusEl.textContent = currentLocation;
+        return;
+      }
+      statusEl.textContent = 'Locating...';
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18`);
+            const data = await res.json();
+            if (data && data.address) {
+              const a = data.address;
+              const parts = [
+                a.amenity || a.building || a.road || a.neighbourhood || '',
+                a.suburb || a.village || a.town || a.city || '',
+                a.state || '',
+                a.postcode || ''
+              ].filter(Boolean);
+              currentLocation = parts.length > 0 ? parts.join(', ') : (data.display_name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+            } else {
+              currentLocation = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+            }
+          } catch (e) {
+            currentLocation = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+          }
+          statusEl.textContent = currentLocation;
+        },
+        () => {
+          currentLocation = 'Location permission denied';
+          statusEl.textContent = currentLocation;
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+    fetchLocation();
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('liveDate').textContent = now.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      document.getElementById('liveClock').textContent = now.toLocaleTimeString('en-IN', { hour12: true });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    if (sheetUrl) syncStudentsFromSheet(false);
+    updateCounters();
+
+    function switchView(view) {
+      stopCamera();
+      document.getElementById('kioskView').classList.toggle('hidden', view !== 'kiosk');
+      document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
+      updateCounters();
+      if (view === 'admin') {
+        renderLogs();
+        renderStudentsTable();
+        document.getElementById('sheetUrlInput').value = sheetUrl;
+        document.getElementById('sheetStatusText').textContent = sheetUrl ? 'Connected' : 'Not connected';
+        document.getElementById('deskUrlInput').value = window.location.href.startsWith('http') ? window.location.href : '';
+        generateDeskQR();
+      }
+    }
+
+    function openAdminLogin() {
+      document.getElementById('pinInput').value = '';
+      document.getElementById('pinError').classList.add('hidden');
+      document.getElementById('pinModal').classList.remove('hidden');
+    }
+
+    async function verifyAdminPin() {
+      const pin = document.getElementById('pinInput').value.trim();
+      const btn = document.getElementById('pinLoginBtn');
+      if (!pin) return;
+      btn.textContent = '...';
+
+      let ok = false;
+      const enteredHash = await sha256(pin);
+      if (enteredHash === localPinHash) {
+        ok = true;
+      } else if (sheetUrl) {
+        try {
+          const res = await fetch(`${sheetUrl}?action=verifyPin&pin=${encodeURIComponent(pin)}`);
+          const data = await res.json();
+          ok = !!data.success;
+        } catch (e) {}
+      }
+
+      btn.textContent = 'Login';
+      if (ok) {
+        document.getElementById('pinModal').classList.add('hidden');
+        switchView('admin');
+      } else {
+        document.getElementById('pinError').classList.remove('hidden');
+      }
+    }
+
+    function switchAdminTab(tab) {
+      ['dashboard', 'students', 'deskqr', 'sheets'].forEach(t => {
+        document.getElementById(`admin${t.charAt(0).toUpperCase() + t.slice(1)}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab${t.charAt(0).toUpperCase() + t.slice(1)}`);
+        btn.className = t === tab
+          ? 'px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 text-white'
+          : 'px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white border border-slate-300';
+      });
+    }
+
+    function lookupStudent() {
+      const raw = document.getElementById('rollInput').value.trim().toUpperCase();
+      const err = document.getElementById('lookupError');
+      const card = document.getElementById('studentCard');
+      const btnIn = document.getElementById('btnMarkIn');
+      const btnOut = document.getElementById('btnMarkOut');
+      const hint = document.getElementById('nextActionHint');
+      if (!raw) return;
+
+      const stu = students.find(s => {
+        const r = s.rollNo.toUpperCase();
+        if (r === raw) return true;
+        if (/^\d+$/.test(raw)) {
+          const padded = raw.padStart(2, '0');
+          return r.endsWith('/' + padded) || r.endsWith('/' + raw);
+        }
+        return false;
+      });
+
+      if (!stu) {
+        selectedStudent = null;
+        card.classList.add('hidden');
+        btnIn.disabled = true;
+        btnOut.disabled = true;
+        stopCamera();
+        err.textContent = `Roll number "${raw}" not found.`;
+        err.classList.remove('hidden');
+        return;
+      }
+
+      err.classList.add('hidden');
+      selectedStudent = stu;
+      capturedPhotoData = null;
+
+      document.getElementById('stuRoll').textContent = stu.rollNo;
+      document.getElementById('stuName').textContent = stu.name;
+      document.getElementById('stuBatch').textContent = `Session: ${stu.batch}`;
+
+      const gSelect = document.getElementById('stuGenderSelect');
+      const gLower = (stu.gender || '').toLowerCase();
+      if (gLower.startsWith('f')) gSelect.value = 'Female';
+      else if (gLower.startsWith('m')) gSelect.value = 'Male';
+      else gSelect.value = 'Other';
+
+      const lastLog = logs.find(l => l.rollNo === stu.rollNo);
+      const isCurrentlyIn = lastLog && lastLog.status === 'IN';
+
+      if (isCurrentlyIn) {
+        document.getElementById('stuLastStatus').textContent = `IN (${lastLog.time})`;
+        document.getElementById('stuLastStatus').className = 'text-xs sm:text-sm font-bold text-emerald-700 bg-emerald-50 border-emerald-200 px-2 py-0.5 rounded border';
+        btnIn.disabled = true;
+        btnOut.disabled = false;
+        hint.textContent = 'Currently checked IN. Click "Mark OUT" to leave.';
+        hint.className = 'text-xs font-semibold text-center py-1.5 rounded-lg bg-rose-100 text-rose-800';
+      } else {
+        document.getElementById('stuLastStatus').textContent = lastLog ? `OUT (${lastLog.time})` : 'Not Checked In';
+        document.getElementById('stuLastStatus').className = 'text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 border-slate-200 px-2 py-0.5 rounded border';
+        btnIn.disabled = false;
+        btnOut.disabled = true;
+        hint.textContent = 'Ready for entry. Click "Mark IN".';
+        hint.className = 'text-xs font-semibold text-center py-1.5 rounded-lg bg-emerald-100 text-emerald-800';
+      }
+
+      card.classList.remove('hidden');
+      startCamera();
+    }
+
+    function drawStampOnCanvas(ctx, width, height) {
+      const now = new Date();
+      const dtText = `${now.toLocaleDateString('en-IN')} | ${now.toLocaleTimeString('en-IN', { hour12: true })}`;
+      const locText = currentLocation.length > 48 ? currentLocation.slice(0, 48) + '...' : currentLocation;
+      const barHeight = 40;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillRect(0, height - barHeight, width, barHeight);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(dtText, 8, height - 23);
+      ctx.font = '10px sans-serif';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(locText, 8, height - 8);
+    }
+
+    async function startCamera() {
+      try {
+        stopCamera();
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        const video = document.getElementById('cameraVideo');
+        video.srcObject = mediaStream;
+        video.classList.remove('hidden');
+        document.getElementById('photoPreview').classList.add('hidden');
+        document.getElementById('cameraPlaceholder').classList.add('hidden');
+      } catch (e) {
+        const ph = document.getElementById('cameraPlaceholder');
+        ph.classList.remove('hidden');
+        ph.innerHTML = '<p class="text-xs text-amber-300 font-medium">Camera unavailable. Use "Upload Photo".</p>';
+      }
+    }
+
+    function capturePhoto() {
+      const video = document.getElementById('cameraVideo');
+      if (!mediaStream || video.classList.contains('hidden')) return false;
+      const canvas = document.getElementById('photoCanvas');
+      canvas.width = 320;
+      canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, 320, 240);
+      drawStampOnCanvas(ctx, 320, 240);
+      capturedPhotoData = canvas.toDataURL('image/jpeg', 0.65);
+
+      const preview = document.getElementById('photoPreview');
+      preview.src = capturedPhotoData;
+      preview.classList.remove('hidden');
+      stopCamera();
+      return true;
+    }
+
+    function handleFilePhoto(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('photoCanvas');
+          canvas.width = 320;
+          canvas.height = 240;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 320, 240);
+          drawStampOnCanvas(ctx, 320, 240);
+          capturedPhotoData = canvas.toDataURL('image/jpeg', 0.65);
+          const preview = document.getElementById('photoPreview');
+          preview.src = capturedPhotoData;
+          preview.classList.remove('hidden');
+          stopCamera();
+          document.getElementById('cameraPlaceholder').classList.add('hidden');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitAttendance(status) {
+      if (!selectedStudent) return showMsg('Please enter and find a Roll Number first.', 'error');
+
+      const lastLog = logs.find(l => l.rollNo === selectedStudent.rollNo);
+      const isCurrentlyIn = lastLog && lastLog.status === 'IN';
+      if (status === 'IN' && isCurrentlyIn) return showMsg('Already checked IN. Mark OUT first.', 'error');
+      if (status === 'OUT' && !isCurrentlyIn) return showMsg('Must Mark IN before marking OUT.', 'error');
+
+      if (!capturedPhotoData) {
+        const ok = capturePhoto();
+        if (!ok) return showMsg('Photo required. Please enable camera or upload a photo.', 'error');
+      }
+
+      const gender = document.getElementById('stuGenderSelect').value;
+      const now = new Date();
+      const record = {
+        id: Date.now(),
+        isoDate: now.toISOString().split('T')[0],
+        date: now.toLocaleDateString('en-IN'),
+        time: now.toLocaleTimeString('en-IN', { hour12: true }),
+        rollNo: selectedStudent.rollNo,
+        name: selectedStudent.name,
+        batch: selectedStudent.batch,
+        gender,
+        status,
+        location: currentLocation,
+        photo: capturedPhotoData,
+        synced: false
+      };
+
+      logs.unshift(record);
+      saveData();
+      updateCounters();
+
+      if (sheetUrl) {
+        try {
+          await fetch(sheetUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(record)
+          });
+          record.synced = true;
+          saveData();
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      showMsg(`${selectedStudent.name} (${selectedStudent.rollNo}) — ${status} recorded at ${record.time}`, 'success');
+
+      capturedPhotoData = null;
+      selectedStudent = null;
+      stopCamera();
+      document.getElementById('rollInput').value = '';
+      document.getElementById('studentCard').classList.add('hidden');
+      document.getElementById('photoPreview').classList.add('hidden');
+      const ph = document.getElementById('cameraPlaceholder');
+      ph.innerHTML = '<p class="text-sm font-medium">Camera Ready</p><p class="text-xs mt-1">Enter Roll Number to start</p>';
+      ph.classList.remove('hidden');
+      document.getElementById('btnMarkIn').disabled = true;
+      document.getElementById('btnMarkOut').disabled = true;
+    }
+
+    function showMsg(text, type) {
+      const msg = document.getElementById('kioskMsg');
+      msg.textContent = text;
+      msg.className = type === 'success'
+        ? 'p-3 rounded-lg text-xs sm:text-sm font-semibold text-center bg-emerald-100 text-emerald-800 border border-emerald-300'
+        : 'p-3 rounded-lg text-xs sm:text-sm font-semibold text-center bg-rose-100 text-rose-800 border border-rose-300';
+      msg.classList.remove('hidden');
+      setTimeout(() => msg.classList.add('hidden'), 4500);
+    }
+
+    async function syncStudentsFromSheet(showAlert) {
+      const statusEl = document.getElementById('syncStuStatus');
+      if (!sheetUrl) {
+        if (showAlert) alert('Please save your Google Sheet Web App URL in Settings / Sheet first.');
+        return;
+      }
+      if (statusEl) statusEl.textContent = 'Syncing...';
+      try {
+        const res = await fetch(`${sheetUrl}?action=getStudents&_t=${Date.now()}`);
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          students = data;
+          saveData();
+          updateCounters();
+          renderStudentsTable();
+          if (statusEl) statusEl.textContent = `${data.length} students synced.`;
+          if (showAlert) alert(`${data.length} students loaded successfully.`);
+        } else {
+          if (statusEl) statusEl.textContent = '"Students" tab is empty or not found.';
+          if (showAlert) alert('"Students" tab is empty or not found.');
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = 'Sync failed. Check deployment settings.';
+        if (showAlert) alert('Sync failed. Ensure Web App access is set to "Anyone".');
+      }
+    }
+
+    function deleteSingleLog(id) {
+      if (!confirm('Delete this attendance record from local dashboard?')) return;
+      logs = logs.filter(l => l.id !== id);
+      saveData();
+      updateCounters();
+      renderLogs();
+    }
+
+    function clearAllHistory() {
+      if (!confirm('Clear ALL attendance history from this dashboard? (Data already synced to Google Sheets will remain safe.)')) return;
+      logs = [];
+      saveData();
+      updateCounters();
+      renderLogs();
+      alert('Local attendance history cleared.');
+    }
+
+    function renderLogs() {
+      const todayIso = new Date().toISOString().split('T')[0];
+      const todayLogs = logs.filter(l => l.isoDate === todayIso);
+      const uniquePresent = new Set(todayLogs.map(l => l.rollNo));
+      const todayIn = todayLogs.filter(l => l.status === 'IN');
+      const maleCount = todayIn.filter(l => (l.gender || '').toLowerCase() === 'male').length;
+      const femaleCount = todayIn.filter(l => (l.gender || '').toLowerCase() === 'female').length;
+      const latestByStu = {};
+      todayLogs.forEach(l => { if (!latestByStu[l.rollNo]) latestByStu[l.rollNo] = l.status; });
+      const currentlyIn = Object.values(latestByStu).filter(s => s === 'IN').length;
+
+      document.getElementById('statTotal').textContent = students.length;
+      document.getElementById('statPresent').textContent = uniquePresent.size;
+      document.getElementById('statMale').textContent = maleCount;
+      document.getElementById('statFemale').textContent = femaleCount;
+      document.getElementById('statIn').textContent = currentlyIn;
+
+      const search = document.getElementById('logSearch').value.toLowerCase();
+      const dateFilter = document.getElementById('logDate').value;
+      const filtered = logs.filter(l =>
+        (l.name.toLowerCase().includes(search) || l.rollNo.toLowerCase().includes(search)) &&
+        (!dateFilter || l.isoDate === dateFilter)
+      );
+
+      document.getElementById('logsTableBody').innerHTML = filtered.length === 0
+        ? '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No attendance records found.</td></tr>'
+        : filtered.map(l => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-3 py-2"><img src="${l.photo}" onclick="openPhotoModal('${l.photo}')" class="w-12 h-10 object-cover rounded border cursor-pointer" /></td>
+            <td class="px-3 py-2"><div class="font-medium">${l.date}</div><div class="text-[11px] text-slate-500">${l.time}</div></td>
+            <td class="px-3 py-2 font-mono font-bold text-indigo-700">${l.rollNo}</td>
+            <td class="px-3 py-2 font-semibold">${l.name}</td>
+            <td class="px-3 py-2 font-semibold">${l.gender || '—'}</td>
+            <td class="px-3 py-2 text-[11px] text-slate-600 max-w-[180px] truncate" title="${l.location || ''}">${l.location || '—'}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${l.status === 'IN' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${l.status}</span></td>
+            <td class="px-3 py-2 no-print">
+              <button onclick="deleteSingleLog(${l.id})" class="text-xs text-rose-600 hover:underline font-semibold">Delete</button>
+            </td>
+          </tr>
+        `).join('');
+    }
+
+    function renderStudentsTable() {
+      document.getElementById('studentsTableBody').innerHTML = students.length === 0
+        ? '<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">No students loaded. Sync from Google Sheets.</td></tr>'
+        : students.map(s => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-mono font-bold text-indigo-700">${s.rollNo}</td>
+            <td class="px-4 py-2.5 font-semibold">${s.name}</td>
+            <td class="px-4 py-2.5 text-slate-600">${s.batch}</td>
+            <td class="px-4 py-2.5">${s.gender || '—'}</td>
+          </tr>
+        `).join('');
+    }
+
+    function generateDeskQR() {
+      const box = document.getElementById('deskQrBox');
+      box.innerHTML = '';
+      const url = document.getElementById('deskUrlInput').value.trim() || window.location.href;
+      new QRCode(box, { text: url, width: 200, height: 200 });
+    }
+
+    function openPhotoModal(src) {
+      document.getElementById('modalImg').src = src;
+      document.getElementById('photoModal').classList.remove('hidden');
+    }
+
+    function exportCSV() {
+      const header = ['Date', 'Time', 'Roll No', 'Name', 'Session', 'Gender', 'Status', 'Location'];
+      const rows = logs.map(l => [l.date, l.time, l.rollNo, `"${l.name}"`, `"${l.batch}"`, l.gender || '', l.status, `"${l.location || ''}"`]);
+      const csv = [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `BMU_Library_Attendance_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+    }
+
+    function saveSheetUrl() {
+      sheetUrl = document.getElementById('sheetUrlInput').value.trim();
+      localStorage.setItem('bmu_sheet_url', sheetUrl);
+      document.getElementById('sheetStatusText').textContent = sheetUrl ? 'Connected' : 'Not connected';
+      syncStudentsFromSheet(true);
+    }
+
+    async function saveAdminPin() {
+      const p = document.getElementById('newPinInput').value.trim();
+      if (p.length < 4) return alert('PIN must be at least 4 digits.');
+      localPinHash = await sha256(p);
+      localStorage.setItem('bmu_pin_hash', localPinHash);
+      document.getElementById('newPinInput').value = '';
+      alert('Admin PIN updated.');
+    }
+  </script>
+</body>
+</html>
